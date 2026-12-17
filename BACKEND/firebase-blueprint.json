@@ -1,0 +1,530 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account and role assignment",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["Administrator", "Dean", "HOD", "Faculty", "Student"] },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "departmentName": { "type": "string", "maxLength": 160 },
+        "activeStatus": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "studentId": { "type": "string", "maxLength": 64 },
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "departmentId", "activeStatus", "createdAt", "updatedAt"]
+    },
+    "UserInvite": {
+      "title": "UserInvite",
+      "description": "Pre-provisioned role and profile link keyed by normalized email",
+      "type": "object",
+      "properties": {
+        "inviteId": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["Administrator", "Dean", "HOD", "Faculty", "Student"] },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "departmentName": { "type": "string", "maxLength": 160 },
+        "activeStatus": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "studentId": { "type": "string", "maxLength": 64 },
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteId", "email", "displayName", "role", "departmentId", "activeStatus", "createdAt", "updatedAt"]
+    },
+    "DepartmentRecord": {
+      "title": "DepartmentRecord",
+      "description": "SRCW academic department metadata and HoD linkage",
+      "type": "object",
+      "properties": {
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "departmentCode": { "type": "string", "maxLength": 32 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "activeStatus": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["departmentId", "departmentName", "activeStatus", "createdAt", "updatedAt"]
+    },
+    "ClassRecord": {
+      "title": "ClassRecord",
+      "description": "Academic class/section assigned to a faculty guide",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "className": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "academicYear": { "type": "string", "maxLength": 32 },
+        "semester": { "type": "string", "maxLength": 40 },
+        "section": { "type": "string", "maxLength": 20 },
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "className", "departmentId", "section", "createdAt", "updatedAt"]
+    },
+    "FacultyRecord": {
+      "title": "FacultyRecord",
+      "description": "Faculty guide profile",
+      "type": "object",
+      "properties": {
+        "facultyId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facultyName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "designation": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "activeStatus": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["facultyId", "facultyName", "email", "designation", "departmentId", "activeStatus", "createdAt", "updatedAt"]
+    },
+    "StudentRecord": {
+      "title": "StudentRecord",
+      "description": "Student master record",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "registerNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "programme": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "year": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "activeTeamId": { "type": "string", "maxLength": 64 },
+        "activeStatus": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "registerNo", "studentName", "email", "studentEmail", "programme", "year", "section", "departmentId", "activeStatus", "createdAt", "updatedAt"]
+    },
+    "ProjectRecord": {
+      "title": "ProjectRecord",
+      "description": "Final-year student project proposal, classification, and status",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "academicYear": { "type": "string", "maxLength": 32 },
+        "teamId": { "type": "string", "maxLength": 64 },
+        "projectTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "domain": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "primaryDomain": { "type": "string", "maxLength": 120 },
+        "projectArea": { "type": "string", "maxLength": 240 },
+        "problemStatement": { "type": "string", "maxLength": 4000 },
+        "objectives": { "type": "string", "maxLength": 4000 },
+        "existingSystem": { "type": "string", "maxLength": 4000 },
+        "proposedSolution": { "type": "string", "maxLength": 4000 },
+        "scope": { "type": "string", "maxLength": 4000 },
+        "limitations": { "type": "string", "maxLength": 4000 },
+        "methodology": { "type": "string", "maxLength": 4000 },
+        "techStack": { "type": "string", "maxLength": 500 },
+        "technologyStack": { "type": "string", "maxLength": 500 },
+        "projectModules": { "type": "string", "maxLength": 4000 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "githubUrl": { "type": "string", "maxLength": 500 },
+        "projectType": { "type": "string", "enum": ["", "Industry", "In-House", "SIH", "Research"] },
+        "industryDetails": { "type": "object" },
+        "inHouseDetails": { "type": "object" },
+        "sihDetails": { "type": "object" },
+        "researchDetails": { "type": "object" },
+        "approvalStatus": { "type": "string", "enum": ["Draft", "Submitted", "Approved", "Revision Required"] },
+        "projectStatus": { "type": "string", "enum": ["Pending", "In Progress", "Completed"] },
+        "approvalRemarks": { "type": "string", "maxLength": 1000 },
+        "verifiedPct": { "type": "number" },
+        "reportedPct": { "type": "number" },
+        "demoReady": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "studentId", "studentEmail", "departmentId", "projectTitle", "domain", "approvalStatus", "projectStatus", "verifiedPct", "reportedPct", "demoReady", "createdAt", "updatedAt"]
+    },
+    "ProjectTeamRecord": {
+      "title": "ProjectTeamRecord",
+      "description": "Project team linking students to a project and guide",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamCode": { "type": "string", "maxLength": 32 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "projectTitle": { "type": "string", "maxLength": 240 },
+        "teamName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "academicYear": { "type": "string", "maxLength": 32 },
+        "leaderStudentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "teamLeaderId": { "type": "string", "maxLength": 64 },
+        "memberStudentIds": { "type": "array" },
+        "memberEmails": { "type": "array" },
+        "memberDetails": { "type": "array" },
+        "invitedEmails": { "type": "array" },
+        "pendingInvites": { "type": "array" },
+        "teamSize": { "type": "number" },
+        "minTeamSize": { "type": "number" },
+        "maxTeamSize": { "type": "number" },
+        "membershipStatus": { "type": "string", "enum": ["Pending Minimum Members", "Active"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamId", "projectId", "teamName", "departmentId", "leaderStudentId", "memberEmails", "createdAt", "updatedAt"]
+    },
+    "TeamCodeLookup": {
+      "title": "TeamCodeLookup",
+      "description": "Lookup index mapping normalized team join code to teamId",
+      "type": "object",
+      "properties": {
+        "teamCode": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "academicYear": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "createdByEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamCode", "teamId", "departmentId", "academicYear", "active", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "ProgressUpdateRecord": {
+      "title": "ProgressUpdateRecord",
+      "description": "Append-only weekly student progress submission",
+      "type": "object",
+      "properties": {
+        "updateId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 64 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "weekNo": { "type": "number" },
+        "reportingDate": { "type": "string", "maxLength": 20 },
+        "stage": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "workCompleted": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "modulesCompleted": { "type": "string", "maxLength": 1000 },
+        "challenges": { "type": "string", "maxLength": 2000 },
+        "resolution": { "type": "string", "maxLength": 2000 },
+        "nextPlan": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "githubUrl": { "type": "string", "maxLength": 500 },
+        "evidenceReference": { "type": "string", "maxLength": 500 },
+        "aiToolsUsed": { "type": "string", "maxLength": 500 },
+        "studentReportedPct": { "type": "number" },
+        "guideVerifiedPct": { "type": "number" },
+        "verifiedBy": { "type": "string", "maxLength": 200 },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updateId", "studentId", "studentEmail", "weekNo", "reportingDate", "stage", "workCompleted", "nextPlan", "studentReportedPct", "submittedAt"]
+    },
+    "ReviewRecord": {
+      "title": "ReviewRecord",
+      "description": "Append-only guide evaluation review",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "reviewNo": { "type": "number" },
+        "reviewDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Pending", "Submitted by student", "Reviewed", "Revision required", "Approved", "Not ready / absent"] },
+        "guideRemarks": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "strengths": { "type": "string", "maxLength": 2000 },
+        "corrections": { "type": "string", "maxLength": 2000 },
+        "nextAction": { "type": "string", "maxLength": 2000 },
+        "nextReviewDate": { "type": "string", "maxLength": 20 },
+        "verifiedPct": { "type": "number" },
+        "demoReadyConfirmed": { "type": "boolean" },
+        "reviewedBy": { "type": "string", "format": "email", "maxLength": 200 },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reviewId", "studentId", "studentEmail", "reviewNo", "reviewDate", "status", "guideRemarks", "reviewedBy", "reviewedAt"]
+    },
+    "MilestoneSubmissionRecord": {
+      "title": "MilestoneSubmissionRecord",
+      "description": "Timestamped milestone evidence submission and guide evaluation history",
+      "type": "object",
+      "properties": {
+        "submissionId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "teamId": { "type": "string", "maxLength": 64 },
+        "projectId": { "type": "string", "maxLength": 64 },
+        "milestoneId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "evidenceUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "evidenceType": { "type": "string", "maxLength": 64 },
+        "submissionKind": { "type": "string", "enum": ["REVIEW_MILESTONE", "PROJECT_EVIDENCE"] },
+        "submissionDate": { "type": "string", "maxLength": 32 },
+        "submissionStatus": { "type": "string", "enum": ["Pending", "Submitted"] },
+        "guideDecision": { "type": "string", "enum": ["Pending", "Approved", "Revision Required"] },
+        "guideRemarks": { "type": "string", "maxLength": 1000 },
+        "reviewedBy": { "type": "string", "maxLength": 200 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submissionId", "studentId", "milestoneId", "studentEmail", "evidenceUrl", "submissionDate", "submissionStatus", "guideDecision", "submittedAt", "updatedAt"]
+    },
+    "StudentMilestoneRecord": {
+      "title": "StudentMilestoneRecord",
+      "description": "Legacy student milestone evidence and guide review status",
+      "type": "object",
+      "properties": {
+        "smId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "milestoneId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "evidenceReference": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Pending", "Submitted", "Approved", "Revision Required"] },
+        "guideRemarks": { "type": "string", "maxLength": 1000 },
+        "reviewedBy": { "type": "string", "maxLength": 200 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["smId", "studentId", "studentEmail", "milestoneId", "status", "submittedAt", "updatedAt"]
+    },
+    "PresentationRecord": {
+      "title": "PresentationRecord",
+      "description": "Versioned student presentation and demo links",
+      "type": "object",
+      "properties": {
+        "presentationId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "canvaUrl": { "type": "string", "maxLength": 500 },
+        "demoUrl": { "type": "string", "maxLength": 500 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "projectEvidenceUrl": { "type": "string", "maxLength": 500 },
+        "projectEvidenceType": { "type": "string", "maxLength": 64 },
+        "evidenceTitle": { "type": "string", "maxLength": 200 },
+        "submissionDate": { "type": "string", "maxLength": 32 },
+        "versionNo": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["presentationId", "studentId", "studentEmail", "versionNo", "updatedAt"]
+    },
+    "GeneratedReportRecord": {
+      "title": "GeneratedReportRecord",
+      "description": "Immutable A4 review report metadata snapshot",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "facultyEmail": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "reviewNo": { "type": "number" },
+        "generatedAt": { "type": "string", "format": "date-time" },
+        "generatedBy": { "type": "string", "format": "email", "maxLength": 200 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "snapshot": { "type": "object" }
+      },
+      "required": ["reportId", "studentId", "studentEmail", "reviewNo", "generatedAt", "generatedBy", "fileName", "snapshot"]
+    },
+    "DepartmentReportRecord": {
+      "title": "DepartmentReportRecord",
+      "description": "Immutable multi-page A4 Department Progress Report snapshot",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "departmentName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "academicYear": { "type": "string", "maxLength": 32 },
+        "semester": { "type": "string", "maxLength": 40 },
+        "generatedAt": { "type": "string", "format": "date-time" },
+        "generatedBy": { "type": "string", "format": "email", "maxLength": 200 },
+        "generatedByName": { "type": "string", "maxLength": 160 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "snapshot": { "type": "object" }
+      },
+      "required": ["reportId", "departmentId", "departmentName", "academicYear", "semester", "generatedAt", "generatedBy", "fileName", "snapshot"]
+    },
+    "ImportLogRecord": {
+      "title": "ImportLogRecord",
+      "description": "Audit log of administrator bulk import runs",
+      "type": "object",
+      "properties": {
+        "importId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "importedBy": { "type": "string", "format": "email", "maxLength": 200 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "importType": { "type": "string", "enum": ["students", "faculty", "projects"] },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "totalRows": { "type": "number" },
+        "validCount": { "type": "number" },
+        "invalidCount": { "type": "number" },
+        "duplicateCount": { "type": "number" },
+        "insertedCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["importId", "importedBy", "importType", "fileName", "totalRows", "validCount", "invalidCount", "duplicateCount", "insertedCount", "createdAt"]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Security and activity audit trail",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorName": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "maxLength": 64 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "departmentName": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["auditId", "actorEmail", "action", "entityType", "entityId", "summary", "timestamp"]
+    },
+    "SystemSettingRecord": {
+      "title": "SystemSettingRecord",
+      "description": "Portal configuration setting including configurable team size limits and global review calendar",
+      "type": "object",
+      "properties": {
+        "settingKey": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "academicYear": { "type": "string", "maxLength": 32 },
+        "semester": { "type": "string", "maxLength": 40 },
+        "completionDeadline": { "type": "string", "maxLength": 20 },
+        "finalDemoDate": { "type": "string", "maxLength": 20 },
+        "onTrackMinVariance": { "type": "number" },
+        "attentionMinVariance": { "type": "number" },
+        "minTeamSize": { "type": "number" },
+        "maxTeamSize": { "type": "number" },
+        "reviewCalendar": { "type": "array" },
+        "evaluationDateOverride": { "type": "string", "maxLength": 20 },
+        "updatedBy": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingKey", "academicYear", "semester", "completionDeadline", "finalDemoDate", "onTrackMinVariance", "attentionMinVariance", "updatedBy", "updatedAt"]
+    },
+    "ConnectionTest": {
+      "title": "ConnectionTest",
+      "description": "Health check document for Firestore connectivity",
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User accounts keyed by Firebase Auth UID"
+    },
+    "/departments/{departmentId}": {
+      "schema": { "$ref": "#/entities/DepartmentRecord" },
+      "description": "Academic departments (all four SRCW departments)"
+    },
+    "/user_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/UserInvite" },
+      "description": "Pre-provisioned roles keyed by normalized email"
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRecord" },
+      "description": "Academic classes and guide assignments"
+    },
+    "/faculty/{facultyId}": {
+      "schema": { "$ref": "#/entities/FacultyRecord" },
+      "description": "Faculty guides"
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentRecord" },
+      "description": "Student master records"
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ProjectRecord" },
+      "description": "Student projects"
+    },
+    "/project_teams/{teamId}": {
+      "schema": { "$ref": "#/entities/ProjectTeamRecord" },
+      "description": "Project teams"
+    },
+    "/team_codes/{teamCode}": {
+      "schema": { "$ref": "#/entities/TeamCodeLookup" },
+      "description": "Exact join-code lookup index for project teams"
+    },
+    "/progress_updates/{updateId}": {
+      "schema": { "$ref": "#/entities/ProgressUpdateRecord" },
+      "description": "Append-only weekly progress updates"
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ReviewRecord" },
+      "description": "Append-only faculty reviews"
+    },
+    "/milestone_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/MilestoneSubmissionRecord" },
+      "description": "Milestone evidence submissions and guide verification history"
+    },
+    "/student_milestones/{smId}": {
+      "schema": { "$ref": "#/entities/StudentMilestoneRecord" },
+      "description": "Legacy student milestone submissions and guide approvals"
+    },
+    "/presentations/{presentationId}": {
+      "schema": { "$ref": "#/entities/PresentationRecord" },
+      "description": "Student presentation links"
+    },
+    "/generated_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/GeneratedReportRecord" },
+      "description": "Immutable review report snapshots"
+    },
+    "/department_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/DepartmentReportRecord" },
+      "description": "Immutable department progress report snapshots"
+    },
+    "/import_logs/{importId}": {
+      "schema": { "$ref": "#/entities/ImportLogRecord" },
+      "description": "Bulk import execution records"
+    },
+    "/audit_logs/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditLogRecord" },
+      "description": "Security and activity audit logs"
+    },
+    "/settings/{settingKey}": {
+      "schema": { "$ref": "#/entities/SystemSettingRecord" },
+      "description": "Department and portal settings"
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionTest" },
+      "description": "Startup Firestore connection probe"
+    }
+  }
+}

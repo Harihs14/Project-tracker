@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SRCW Final-Year Project Monitoring Portal</title>
+  <meta name="description" content="Role-based web portal for managing final-year student projects across SRCW departments (Academic Year 2026-2027, Sem VI)." />
+  <meta property="og:title" content="SRCW Final-Year Project Monitoring Portal" />
+  <meta property="og:description" content="Role-based web portal for managing final-year student projects across SRCW departments (Academic Year 2026-2027, Sem VI)." />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-wrap">
+      <h1>SRCW Final-Year Project Monitoring Portal</h1>
+      <div class="brand-sub" id="brandSub">SRCW Multi-Department Portal | Academic Year 2026–2027 (Sem VI) | Completion: 28 Feb 2027 | Demo: 1 Mar 2027</div>
+    </div>
+    <div class="user-bar">
+      <span id="userPill" class="role-pill hidden"></span>
+      <button id="refreshBtn" class="btn sm outline hidden" type="button">Refresh Data</button>
+      <button id="logoutBtn" class="btn sm secondary hidden" type="button">Sign Out</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Login View -->
+    <section id="loginView" class="login-shell">
+      <div class="card">
+        <h2>Portal Sign-In (Google Workspace)</h2>
+        <p style="color: var(--muted); font-size: 13.5px;">
+          Sign in with your verified Google account. Access permissions and visible records are strictly enforced by role
+          (<strong>Administrator</strong>, <strong>Dean</strong>, <strong>HOD</strong>, <strong>Faculty</strong>, or <strong>Student</strong>).
+        </p>
+        <div id="authMessage" class="alert info">Initializing authentication...</div>
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px;">
+          <button id="googleSignInBtn" class="btn" type="button">Sign In with Google</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main App Shell -->
+    <section id="appView" class="hidden">
+      <div id="roleBanner"></div>
+      <div id="dbErrorBanner" class="hidden"></div>
+      <div id="appTabs" class="tabs"></div>
+      <div id="appContent"></div>
+    </section>
+  </main>
+
+  <!-- Student Welcome Pop-up Modal -->
+  <div id="welcomeModal" class="modal-backdrop hidden">
+    <div class="modal-panel welcome-panel" role="dialog" aria-modal="true" aria-labelledby="welcomeModalTitle">
+      <div class="modal-header">
+        <h3 id="welcomeModalTitle" style="margin:0;">Welcome to the SRCW Project Monitoring Portal</h3>
+        <button id="closeWelcomeBtn" class="btn sm secondary" type="button">Close</button>
+      </div>
+      <div id="welcomeModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Student Dossier / Review Modal -->
+  <div id="dossierModal" class="modal-backdrop hidden">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 id="modalTitle" style="margin:0;">Student Project Dossier</h3>
+        <button id="closeModalBtn" class="btn sm secondary" type="button">Close</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

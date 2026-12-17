@@ -1,0 +1,1212 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(id) {
+      return id is string && id.size() >= 3 && id.size() <= 200 && id.matches('^[a-zA-Z0-9._%+\\-@]+$');
+    }
+
+    function hasAnyRole(roles) {
+      return isSignedIn() && (
+        ('Administrator' in roles && request.auth.token.email == 'rpm122007@gmail.com') ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeStatus == 'ACTIVE' &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in roles
+        )
+      );
+    }
+
+    function isActiveMember() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeStatus == 'ACTIVE';
+    }
+
+    function myDepartmentId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.departmentId;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /users/{uid} {
+      function isValidUserAccount(d) {
+        return d.keys().hasAll(['uid', 'email', 'displayName', 'role', 'departmentId', 'activeStatus', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'departmentId', 'departmentName', 'activeStatus', 'studentId', 'facultyId', 'classId', 'createdAt', 'updatedAt'])
+          && isValidId(d.uid)
+          && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
+          && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 160
+          && d.role in ['Administrator', 'Dean', 'HOD', 'Faculty', 'Student']
+          && d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64
+          && (!('departmentName' in d) || (d.departmentName is string && d.departmentName.size() <= 160))
+          && d.activeStatus in ['ACTIVE', 'INACTIVE']
+          && (!('studentId' in d) || (d.studentId is string && d.studentId.size() <= 64))
+          && (!('facultyId' in d) || (d.facultyId is string && d.facultyId.size() <= 64))
+          && (!('classId' in d) || (d.classId is string && d.classId.size() <= 64))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(uid) && isSignedIn() && (
+        request.auth.uid == uid ||
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (isSignedIn() && resource.data.email == request.auth.token.email);
+      allow create: if isValidId(uid) && isSignedIn() && isValidUserAccount(request.resource.data)
+        && request.resource.data.uid == uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            request.auth.uid == uid &&
+            request.resource.data.email == request.auth.token.email &&
+            (
+              (request.auth.token.email == 'rpm122007@gmail.com' && request.resource.data.role == 'Administrator' && request.resource.data.activeStatus == 'ACTIVE') ||
+              (
+                exists(/databases/$(database)/documents/user_invites/$(request.auth.token.email)) &&
+                request.resource.data.role == get(/databases/$(database)/documents/user_invites/$(request.auth.token.email)).data.role &&
+                request.resource.data.activeStatus == get(/databases/$(database)/documents/user_invites/$(request.auth.token.email)).data.activeStatus &&
+                request.resource.data.departmentId == get(/databases/$(database)/documents/user_invites/$(request.auth.token.email)).data.departmentId
+              ) ||
+              (
+                !exists(/databases/$(database)/documents/user_invites/$(request.auth.token.email)) &&
+                request.resource.data.role == 'Student' &&
+                request.resource.data.activeStatus == 'ACTIVE' &&
+                ('studentId' in request.resource.data) &&
+                exists(/databases/$(database)/documents/students/$(request.resource.data.studentId)) &&
+                get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.studentEmail == request.auth.token.email &&
+                get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.activeStatus == 'ACTIVE' &&
+                request.resource.data.departmentId == get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.departmentId
+              )
+            )
+          ) ||
+          hasAnyRole(['Administrator'])
+        );
+      allow update: if isValidId(uid) && isValidUserAccount(request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (isSignedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (
+            isSignedIn() &&
+            request.auth.uid == uid &&
+            resource.data.email == request.auth.token.email &&
+            resource.data.role != 'Administrator' &&
+            exists(/databases/$(database)/documents/user_invites/$(request.auth.token.email)) &&
+            request.resource.data.email == resource.data.email &&
+            request.resource.data.role == get(/databases/$(database)/documents/user_invites/$(request.auth.token.email)).data.role &&
+            request.resource.data.activeStatus == get(/databases/$(database)/documents/user_invites/$(request.auth.token.email)).data.activeStatus &&
+            request.resource.data.departmentId == get(/databases/$(database)/documents/user_invites/$(request.auth.token.email)).data.departmentId &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'role', 'departmentId', 'departmentName', 'activeStatus', 'studentId', 'facultyId', 'classId', 'updatedAt'])
+          ) ||
+          hasAnyRole(['Administrator'])
+        );
+      allow delete: if isValidId(uid) && hasAnyRole(['Administrator']);
+    }
+
+    match /departments/{departmentId} {
+      function isValidDepartment(d) {
+        return d.keys().hasAll(['departmentId', 'departmentName', 'activeStatus', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['departmentId', 'departmentName', 'departmentCode', 'hodEmail', 'activeStatus', 'createdAt', 'updatedAt'])
+          && isValidId(d.departmentId)
+          && d.departmentName is string && d.departmentName.size() >= 1 && d.departmentName.size() <= 160
+          && (!('departmentCode' in d) || (d.departmentCode is string && d.departmentCode.size() <= 32))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && d.activeStatus in ['ACTIVE', 'INACTIVE']
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(departmentId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(departmentId) && hasAnyRole(['Administrator']) && isValidDepartment(request.resource.data)
+        && request.resource.data.departmentId == departmentId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(departmentId) && hasAnyRole(['Administrator']) && isValidDepartment(request.resource.data)
+        && request.resource.data.departmentId == resource.data.departmentId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(departmentId) && hasAnyRole(['Administrator']);
+    }
+
+    match /user_invites/{inviteId} {
+      function isValidInvite(d) {
+        return d.keys().hasAll(['inviteId', 'email', 'displayName', 'role', 'departmentId', 'activeStatus', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['inviteId', 'email', 'displayName', 'role', 'departmentId', 'departmentName', 'activeStatus', 'studentId', 'facultyId', 'classId', 'createdAt', 'updatedAt'])
+          && isValidEmailKey(d.inviteId)
+          && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
+          && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 160
+          && d.role in ['Administrator', 'Dean', 'HOD', 'Faculty', 'Student']
+          && d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64
+          && (!('departmentName' in d) || (d.departmentName is string && d.departmentName.size() <= 160))
+          && d.activeStatus in ['ACTIVE', 'INACTIVE']
+          && (!('studentId' in d) || (d.studentId is string && d.studentId.size() <= 64))
+          && (!('facultyId' in d) || (d.facultyId is string && d.facultyId.size() <= 64))
+          && (!('classId' in d) || (d.classId is string && d.classId.size() <= 64))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidEmailKey(inviteId) && isSignedIn() && (
+        request.auth.token.email == inviteId ||
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (isSignedIn() && resource.data.email == request.auth.token.email);
+      allow create: if isValidEmailKey(inviteId) && isValidInvite(request.resource.data)
+        && request.resource.data.inviteId == inviteId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && request.resource.data.departmentId == myDepartmentId() && request.resource.data.role in ['Student', 'Faculty'])
+        );
+      allow update: if isValidEmailKey(inviteId) && isValidInvite(request.resource.data)
+        && request.resource.data.inviteId == resource.data.inviteId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId() && request.resource.data.departmentId == myDepartmentId() && resource.data.role in ['Student', 'Faculty'] && request.resource.data.role in ['Student', 'Faculty'])
+        );
+      allow delete: if isValidEmailKey(inviteId) && hasAnyRole(['Administrator']);
+    }
+
+    match /classes/{classId} {
+      function isValidClass(d) {
+        return d.keys().hasAll(['classId', 'className', 'departmentId', 'section', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['classId', 'className', 'departmentId', 'academicYear', 'semester', 'section', 'facultyId', 'facultyEmail', 'hodEmail', 'createdAt', 'updatedAt'])
+          && isValidId(d.classId)
+          && d.className is string && d.className.size() >= 1 && d.className.size() <= 120
+          && d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64
+          && d.section is string && d.section.size() >= 1 && d.section.size() <= 20
+          && (!('academicYear' in d) || (d.academicYear is string && d.academicYear.size() <= 32))
+          && (!('semester' in d) || (d.semester is string && d.semester.size() <= 40))
+          && (!('facultyId' in d) || (d.facultyId is string && d.facultyId.size() <= 64))
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(classId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        resource.data.facultyEmail == request.auth.token.email
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (isSignedIn() && (resource.data.facultyEmail == request.auth.token.email || resource.data.hodEmail == request.auth.token.email));
+      allow create: if isValidId(classId) && isValidClass(request.resource.data)
+        && request.resource.data.classId == classId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (hasAnyRole(['Administrator']) || (hasAnyRole(['HOD']) && request.resource.data.departmentId == myDepartmentId()));
+      allow update: if isValidId(classId) && isValidClass(request.resource.data)
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (hasAnyRole(['Administrator']) || (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId() && request.resource.data.departmentId == myDepartmentId()));
+      allow delete: if isValidId(classId) && hasAnyRole(['Administrator']);
+    }
+
+    match /faculty/{facultyId} {
+      function isValidFaculty(d) {
+        return d.keys().hasAll(['facultyId', 'facultyName', 'email', 'designation', 'departmentId', 'activeStatus', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['facultyId', 'facultyName', 'email', 'designation', 'departmentId', 'hodEmail', 'activeStatus', 'createdAt', 'updatedAt'])
+          && isValidId(d.facultyId)
+          && d.facultyName is string && d.facultyName.size() >= 1 && d.facultyName.size() <= 160
+          && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
+          && d.designation is string && d.designation.size() >= 1 && d.designation.size() <= 100
+          && d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && d.activeStatus in ['ACTIVE', 'INACTIVE']
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(facultyId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        resource.data.email == request.auth.token.email
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (isSignedIn() && (resource.data.email == request.auth.token.email || resource.data.hodEmail == request.auth.token.email));
+      allow create: if isValidId(facultyId) && isValidFaculty(request.resource.data)
+        && request.resource.data.facultyId == facultyId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (hasAnyRole(['Administrator']) || (hasAnyRole(['HOD']) && request.resource.data.departmentId == myDepartmentId()));
+      allow update: if isValidId(facultyId) && isValidFaculty(request.resource.data)
+        && request.resource.data.facultyId == resource.data.facultyId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (hasAnyRole(['Administrator']) || (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId() && request.resource.data.departmentId == myDepartmentId()));
+      allow delete: if isValidId(facultyId) && hasAnyRole(['Administrator']);
+    }
+
+    match /students/{studentId} {
+      function isValidStudent(d) {
+        return d.keys().hasAll(['studentId', 'registerNo', 'studentName', 'email', 'studentEmail', 'programme', 'year', 'section', 'departmentId', 'activeStatus', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['studentId', 'registerNo', 'studentName', 'email', 'studentEmail', 'programme', 'year', 'section', 'departmentId', 'classId', 'facultyId', 'facultyEmail', 'hodEmail', 'activeTeamId', 'activeStatus', 'createdAt', 'updatedAt'])
+          && isValidId(d.studentId)
+          && d.registerNo is string && d.registerNo.size() >= 1 && d.registerNo.size() <= 40
+          && d.studentName is string && d.studentName.size() >= 1 && d.studentName.size() <= 160
+          && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
+          && d.studentEmail is string && d.studentEmail.size() >= 3 && d.studentEmail.size() <= 200
+          && d.programme is string && d.programme.size() >= 1 && d.programme.size() <= 120
+          && d.year is string && d.year.size() >= 1 && d.year.size() <= 40
+          && d.section is string && d.section.size() >= 1 && d.section.size() <= 20
+          && d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64
+          && (!('classId' in d) || (d.classId is string && d.classId.size() <= 64))
+          && (!('facultyId' in d) || (d.facultyId is string && d.facultyId.size() <= 64))
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('activeTeamId' in d) || (d.activeTeamId is string && d.activeTeamId.size() <= 64))
+          && d.activeStatus in ['ACTIVE', 'INACTIVE']
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(studentId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        resource.data.studentEmail.lower() == request.auth.token.email.lower() ||
+        resource.data.facultyEmail == request.auth.token.email ||
+        resource.data.facultyEmail == request.auth.token.email.lower()
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (isSignedIn() && (
+          resource.data.studentEmail == request.auth.token.email ||
+          resource.data.studentEmail == request.auth.token.email.lower() ||
+          resource.data.facultyEmail == request.auth.token.email ||
+          resource.data.facultyEmail == request.auth.token.email.lower() ||
+          resource.data.hodEmail == request.auth.token.email ||
+          resource.data.hodEmail == request.auth.token.email.lower()
+        ));
+      allow create: if isValidId(studentId) && isValidStudent(request.resource.data)
+        && request.resource.data.studentId == studentId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (hasAnyRole(['Administrator']) || (hasAnyRole(['HOD']) && request.resource.data.departmentId == myDepartmentId()));
+      allow update: if isValidId(studentId) && isSignedIn() && isValidStudent(request.resource.data)
+        && request.resource.data.studentId == resource.data.studentId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId() && request.resource.data.departmentId == myDepartmentId()) ||
+          (
+            resource.data.studentEmail.lower() == request.auth.token.email.lower() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeTeamId', 'updatedAt']) &&
+            (
+              (
+                (!('activeTeamId' in resource.data) || resource.data.activeTeamId == '') &&
+                ('activeTeamId' in request.resource.data) && request.resource.data.activeTeamId != '' &&
+                existsAfter(/databases/$(database)/documents/project_teams/$(request.resource.data.activeTeamId)) &&
+                request.auth.token.email in getAfter(/databases/$(database)/documents/project_teams/$(request.resource.data.activeTeamId)).data.memberEmails
+              ) ||
+              (
+                ('activeTeamId' in resource.data) && resource.data.activeTeamId != '' &&
+                (!('activeTeamId' in request.resource.data) || request.resource.data.activeTeamId == '') &&
+                (
+                  !existsAfter(/databases/$(database)/documents/project_teams/$(resource.data.activeTeamId)) ||
+                  !(request.auth.token.email in getAfter(/databases/$(database)/documents/project_teams/$(resource.data.activeTeamId)).data.memberEmails)
+                )
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(studentId) && hasAnyRole(['Administrator']);
+    }
+
+    match /projects/{projectId} {
+      function matchesStudentEmail(emailVal) {
+        return emailVal is string && emailVal.lower() == request.auth.token.email.lower();
+      }
+
+      function isValidProject(d) {
+        return d.keys().hasAll(['projectId', 'studentId', 'studentEmail', 'departmentId', 'projectTitle', 'domain', 'approvalStatus', 'projectStatus', 'verifiedPct', 'reportedPct', 'demoReady', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly([
+            'projectId', 'studentId', 'studentEmail', 'classId', 'facultyId', 'facultyEmail', 'hodEmail',
+            'departmentId', 'academicYear', 'teamId', 'projectTitle', 'domain', 'primaryDomain', 'projectArea',
+            'problemStatement', 'objectives', 'existingSystem', 'proposedSolution', 'scope', 'limitations',
+            'methodology', 'techStack', 'technologyStack', 'projectModules', 'description', 'githubUrl',
+            'projectType', 'industryDetails', 'inHouseDetails', 'sihDetails', 'researchDetails',
+            'approvalStatus', 'projectStatus', 'approvalRemarks', 'verifiedPct', 'reportedPct', 'demoReady',
+            'createdAt', 'updatedAt'
+          ])
+          && isValidId(d.projectId)
+          && d.studentId is string && d.studentId.size() >= 1 && d.studentId.size() <= 64
+          && d.studentEmail is string && d.studentEmail.size() >= 3 && d.studentEmail.size() <= 200
+          && d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64
+          && d.projectTitle is string && d.projectTitle.size() >= 1 && d.projectTitle.size() <= 240
+          && d.domain is string && d.domain.size() >= 1 && d.domain.size() <= 120
+          && d.approvalStatus in ['Draft', 'Submitted', 'Approved', 'Revision Required']
+          && d.projectStatus in ['Pending', 'In Progress', 'Completed']
+          && d.verifiedPct is number && d.verifiedPct >= 0 && d.verifiedPct <= 100
+          && d.reportedPct is number && d.reportedPct >= 0 && d.reportedPct <= 100
+          && d.demoReady is bool
+          && (!('classId' in d) || (d.classId is string && d.classId.size() <= 64))
+          && (!('facultyId' in d) || (d.facultyId is string && d.facultyId.size() <= 64))
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('academicYear' in d) || (d.academicYear is string && d.academicYear.size() <= 32))
+          && (!('teamId' in d) || (d.teamId is string && d.teamId.size() <= 64))
+          && (!('primaryDomain' in d) || (d.primaryDomain is string && d.primaryDomain.size() <= 120))
+          && (!('projectArea' in d) || (d.projectArea is string && d.projectArea.size() <= 240))
+          && (!('problemStatement' in d) || (d.problemStatement is string && d.problemStatement.size() <= 4000))
+          && (!('objectives' in d) || (d.objectives is string && d.objectives.size() <= 4000))
+          && (!('existingSystem' in d) || (d.existingSystem is string && d.existingSystem.size() <= 4000))
+          && (!('proposedSolution' in d) || (d.proposedSolution is string && d.proposedSolution.size() <= 4000))
+          && (!('scope' in d) || (d.scope is string && d.scope.size() <= 4000))
+          && (!('limitations' in d) || (d.limitations is string && d.limitations.size() <= 4000))
+          && (!('methodology' in d) || (d.methodology is string && d.methodology.size() <= 4000))
+          && (!('techStack' in d) || (d.techStack is string && d.techStack.size() <= 500))
+          && (!('technologyStack' in d) || (d.technologyStack is string && d.technologyStack.size() <= 500))
+          && (!('projectModules' in d) || (d.projectModules is string && d.projectModules.size() <= 4000))
+          && (!('description' in d) || (d.description is string && d.description.size() <= 4000))
+          && (!('githubUrl' in d) || (d.githubUrl is string && d.githubUrl.size() <= 500))
+          && (!('projectType' in d) || (d.projectType in ['', 'Industry', 'In-House', 'SIH', 'Research']))
+          && (!('industryDetails' in d) || d.industryDetails is map)
+          && (!('inHouseDetails' in d) || d.inHouseDetails is map)
+          && (!('sihDetails' in d) || d.sihDetails is map)
+          && (!('researchDetails' in d) || d.researchDetails is map)
+          && (!('approvalRemarks' in d) || (d.approvalRemarks is string && d.approvalRemarks.size() <= 1000))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      function isValidProjectUpdate(d, prev, pid) {
+        let affected = d.diff(prev).affectedKeys();
+        return ('updatedAt' in d) && d.updatedAt is timestamp
+          && (!('projectId' in prev) ? (!('projectId' in d) || d.projectId == pid) : (d.projectId == prev.projectId && isValidId(d.projectId)))
+          && (!('studentId' in prev) || d.studentId == prev.studentId)
+          && ('studentEmail' in prev) && d.studentEmail == prev.studentEmail
+          && (!('createdAt' in prev) || d.createdAt == prev.createdAt)
+          && (!('departmentId' in affected) || (d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64))
+          && (!('projectTitle' in affected) || (d.projectTitle is string && d.projectTitle.size() >= 1 && d.projectTitle.size() <= 240))
+          && (!('domain' in affected) || (d.domain is string && d.domain.size() >= 1 && d.domain.size() <= 120))
+          && (!('approvalStatus' in affected) || (d.approvalStatus in ['Draft', 'Submitted', 'Approved', 'Revision Required']))
+          && (!('projectStatus' in affected) || (d.projectStatus in ['Pending', 'In Progress', 'Completed']))
+          && (!('verifiedPct' in affected) || (d.verifiedPct is number && d.verifiedPct >= 0 && d.verifiedPct <= 100))
+          && (!('reportedPct' in affected) || (d.reportedPct is number && d.reportedPct >= 0 && d.reportedPct <= 100))
+          && (!('demoReady' in affected) || d.demoReady is bool)
+          && (!('classId' in affected) || !('classId' in d) || d.classId == null || (d.classId is string && d.classId.size() <= 64))
+          && (!('facultyId' in affected) || !('facultyId' in d) || d.facultyId == null || (d.facultyId is string && d.facultyId.size() <= 64))
+          && (!('facultyEmail' in affected) || !('facultyEmail' in d) || d.facultyEmail == null || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in affected) || !('hodEmail' in d) || d.hodEmail == null || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('academicYear' in affected) || !('academicYear' in d) || d.academicYear == null || (d.academicYear is string && d.academicYear.size() <= 32))
+          && (!('teamId' in affected) || !('teamId' in d) || d.teamId == null || (d.teamId is string && d.teamId.size() <= 64))
+          && (!('primaryDomain' in affected) || !('primaryDomain' in d) || d.primaryDomain == null || (d.primaryDomain is string && d.primaryDomain.size() <= 120))
+          && (!('projectArea' in affected) || !('projectArea' in d) || d.projectArea == null || (d.projectArea is string && d.projectArea.size() <= 240))
+          && (!('problemStatement' in affected) || !('problemStatement' in d) || d.problemStatement == null || (d.problemStatement is string && d.problemStatement.size() <= 4000))
+          && (!('objectives' in affected) || !('objectives' in d) || d.objectives == null || (d.objectives is string && d.objectives.size() <= 4000))
+          && (!('existingSystem' in affected) || !('existingSystem' in d) || d.existingSystem == null || (d.existingSystem is string && d.existingSystem.size() <= 4000))
+          && (!('proposedSolution' in affected) || !('proposedSolution' in d) || d.proposedSolution == null || (d.proposedSolution is string && d.proposedSolution.size() <= 4000))
+          && (!('scope' in affected) || !('scope' in d) || d.scope == null || (d.scope is string && d.scope.size() <= 4000))
+          && (!('limitations' in affected) || !('limitations' in d) || d.limitations == null || (d.limitations is string && d.limitations.size() <= 4000))
+          && (!('methodology' in affected) || !('methodology' in d) || d.methodology == null || (d.methodology is string && d.methodology.size() <= 4000))
+          && (!('techStack' in affected) || !('techStack' in d) || d.techStack == null || (d.techStack is string && d.techStack.size() <= 500))
+          && (!('technologyStack' in affected) || !('technologyStack' in d) || d.technologyStack == null || (d.technologyStack is string && d.technologyStack.size() <= 500))
+          && (!('projectModules' in affected) || !('projectModules' in d) || d.projectModules == null || (d.projectModules is string && d.projectModules.size() <= 4000))
+          && (!('description' in affected) || !('description' in d) || d.description == null || (d.description is string && d.description.size() <= 4000))
+          && (!('githubUrl' in affected) || !('githubUrl' in d) || d.githubUrl == null || (d.githubUrl is string && d.githubUrl.size() <= 500))
+          && (!('approvalRemarks' in affected) || !('approvalRemarks' in d) || d.approvalRemarks == null || (d.approvalRemarks is string && d.approvalRemarks.size() <= 1000))
+          && (!('projectType' in affected) || !('projectType' in d) || d.projectType in ['', 'Industry', 'In-House', 'SIH', 'Research'])
+          && (!('industryDetails' in affected) || !('industryDetails' in d) || d.industryDetails is map)
+          && (!('inHouseDetails' in affected) || !('inHouseDetails' in d) || d.inHouseDetails is map)
+          && (!('sihDetails' in affected) || !('sihDetails' in d) || d.sihDetails is map)
+          && (!('researchDetails' in affected) || !('researchDetails' in d) || d.researchDetails is map);
+      }
+
+      allow get: if isValidId(projectId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && ('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) ||
+        (('studentEmail' in resource.data) && matchesStudentEmail(resource.data.studentEmail)) ||
+        (('facultyEmail' in resource.data) && resource.data.facultyEmail is string && resource.data.facultyEmail.lower() == request.auth.token.email.lower()) ||
+        (
+          hasAnyRole(['Faculty']) &&
+          ('studentId' in resource.data) &&
+          exists(/databases/$(database)/documents/students/$(resource.data.studentId)) &&
+          ('facultyEmail' in get(/databases/$(database)/documents/students/$(resource.data.studentId)).data) &&
+          get(/databases/$(database)/documents/students/$(resource.data.studentId)).data.facultyEmail is string &&
+          get(/databases/$(database)/documents/students/$(resource.data.studentId)).data.facultyEmail.lower() == request.auth.token.email.lower()
+        )
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (isSignedIn() && (
+          resource.data.studentEmail == request.auth.token.email ||
+          resource.data.studentEmail == request.auth.token.email.lower() ||
+          resource.data.facultyEmail == request.auth.token.email ||
+          resource.data.facultyEmail == request.auth.token.email.lower() ||
+          resource.data.hodEmail == request.auth.token.email ||
+          resource.data.hodEmail == request.auth.token.email.lower()
+        ));
+      allow create: if isValidId(projectId) && isSignedIn() && isValidProject(request.resource.data)
+        && request.resource.data.projectId == projectId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && request.resource.data.departmentId == myDepartmentId()) ||
+          (matchesStudentEmail(request.resource.data.studentEmail) && request.resource.data.approvalStatus in ['Draft', 'Submitted'] && request.resource.data.projectStatus == 'Pending' && request.resource.data.verifiedPct == 0 && request.resource.data.demoReady == false)
+        );
+      allow update: if isValidId(projectId) && isSignedIn()
+        && isValidProjectUpdate(request.resource.data, resource.data, projectId)
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            matchesStudentEmail(resource.data.studentEmail) &&
+            (!('approvalStatus' in resource.data) || resource.data.approvalStatus != 'Approved') &&
+            request.resource.data.approvalStatus in ['Draft', 'Submitted'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'academicYear', 'teamId', 'projectTitle', 'domain', 'primaryDomain', 'projectArea',
+              'problemStatement', 'objectives', 'existingSystem', 'proposedSolution',
+              'scope', 'limitations', 'methodology', 'techStack', 'technologyStack',
+              'projectModules', 'description', 'githubUrl', 'projectType',
+              'industryDetails', 'inHouseDetails', 'sihDetails', 'researchDetails',
+              'approvalStatus', 'reportedPct', 'updatedAt'
+            ])
+          ) ||
+          (
+            matchesStudentEmail(resource.data.studentEmail) &&
+            ('approvalStatus' in resource.data && resource.data.approvalStatus == 'Approved') &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'teamId', 'projectArea', 'existingSystem', 'proposedSolution', 'scope', 'limitations',
+              'methodology', 'techStack', 'technologyStack', 'projectModules',
+              'description', 'githubUrl', 'projectType', 'industryDetails', 'inHouseDetails',
+              'sihDetails', 'researchDetails', 'reportedPct', 'updatedAt'
+            ]) &&
+            (
+              !('projectType' in resource.data) ||
+              resource.data.projectType == null ||
+              resource.data.projectType == '' ||
+              !('projectType' in request.resource.data.diff(resource.data).affectedKeys()) ||
+              request.resource.data.projectType == resource.data.projectType
+            )
+          ) ||
+          (
+            hasAnyRole(['Administrator']) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'classId', 'facultyId', 'facultyEmail', 'hodEmail', 'departmentId', 'academicYear', 'teamId',
+              'projectTitle', 'domain', 'primaryDomain', 'projectArea', 'problemStatement', 'objectives',
+              'existingSystem', 'proposedSolution', 'scope', 'limitations', 'methodology',
+              'techStack', 'technologyStack', 'projectModules', 'description', 'githubUrl',
+              'projectType', 'industryDetails', 'inHouseDetails', 'sihDetails', 'researchDetails',
+              'approvalStatus', 'projectStatus', 'approvalRemarks', 'verifiedPct', 'reportedPct', 'demoReady', 'updatedAt'
+            ])
+          ) ||
+          (
+            hasAnyRole(['HOD']) &&
+            (
+              (('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) ||
+              (('hodEmail' in resource.data) && resource.data.hodEmail is string && resource.data.hodEmail.lower() == request.auth.token.email.lower())
+            ) &&
+            (!('departmentId' in resource.data) || request.resource.data.departmentId == resource.data.departmentId) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'classId', 'facultyId', 'facultyEmail', 'hodEmail', 'academicYear', 'teamId',
+              'projectTitle', 'domain', 'primaryDomain', 'projectArea', 'problemStatement', 'objectives',
+              'existingSystem', 'proposedSolution', 'scope', 'limitations', 'methodology',
+              'techStack', 'technologyStack', 'projectModules', 'description', 'githubUrl',
+              'projectType', 'industryDetails', 'inHouseDetails', 'sihDetails', 'researchDetails',
+              'approvalStatus', 'projectStatus', 'approvalRemarks', 'verifiedPct', 'reportedPct', 'demoReady', 'updatedAt'
+            ])
+          ) ||
+          (
+            hasAnyRole(['Faculty']) &&
+            (
+              (('facultyEmail' in resource.data) && resource.data.facultyEmail is string && resource.data.facultyEmail.lower() == request.auth.token.email.lower()) ||
+              (
+                ('studentId' in resource.data) &&
+                exists(/databases/$(database)/documents/students/$(resource.data.studentId)) &&
+                ('facultyEmail' in get(/databases/$(database)/documents/students/$(resource.data.studentId)).data) &&
+                get(/databases/$(database)/documents/students/$(resource.data.studentId)).data.facultyEmail is string &&
+                get(/databases/$(database)/documents/students/$(resource.data.studentId)).data.facultyEmail.lower() == request.auth.token.email.lower()
+              )
+            ) &&
+            (
+              (
+                (!('approvalStatus' in resource.data) || resource.data.approvalStatus != 'Approved') &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approvalStatus', 'projectStatus', 'approvalRemarks', 'verifiedPct', 'demoReady', 'updatedAt'])
+              ) ||
+              (
+                ('approvalStatus' in resource.data && resource.data.approvalStatus == 'Approved') &&
+                request.resource.data.approvalStatus == 'Approved' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['projectStatus', 'approvalRemarks', 'verifiedPct', 'demoReady', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(projectId) && hasAnyRole(['Administrator']);
+    }
+
+    match /project_teams/{teamId} {
+      function isValidProjectTeam(d) {
+        return d.keys().hasAll(['teamId', 'projectId', 'teamName', 'departmentId', 'leaderStudentId', 'memberEmails', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly([
+            'teamId', 'teamCode', 'projectId', 'projectTitle', 'teamName', 'classId', 'facultyId', 'facultyEmail', 'hodEmail',
+            'departmentId', 'academicYear', 'leaderStudentId', 'teamLeaderId', 'memberStudentIds', 'memberEmails', 'memberDetails',
+            'invitedEmails', 'pendingInvites', 'teamSize', 'minTeamSize', 'maxTeamSize', 'membershipStatus',
+            'createdAt', 'updatedAt'
+          ])
+          && isValidId(d.teamId)
+          && d.projectId is string && d.projectId.size() >= 1 && d.projectId.size() <= 64
+          && d.teamName is string && d.teamName.size() >= 1 && d.teamName.size() <= 120
+          && d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64
+          && d.leaderStudentId is string && d.leaderStudentId.size() >= 1 && d.leaderStudentId.size() <= 64
+          && d.memberEmails is list && d.memberEmails.size() >= 1 && d.memberEmails.size() <= 20 && d.memberEmails[0] is string
+          && (!('teamCode' in d) || (d.teamCode is string && d.teamCode.size() <= 32))
+          && (!('projectTitle' in d) || (d.projectTitle is string && d.projectTitle.size() <= 240))
+          && (!('classId' in d) || (d.classId is string && d.classId.size() <= 64))
+          && (!('facultyId' in d) || (d.facultyId is string && d.facultyId.size() <= 64))
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('academicYear' in d) || (d.academicYear is string && d.academicYear.size() <= 32))
+          && (!('teamLeaderId' in d) || (d.teamLeaderId is string && d.teamLeaderId.size() <= 64))
+          && (!('memberStudentIds' in d) || (d.memberStudentIds is list && d.memberStudentIds.size() <= 20))
+          && (!('memberDetails' in d) || (d.memberDetails is list && d.memberDetails.size() <= 20))
+          && (!('invitedEmails' in d) || (d.invitedEmails is list && d.invitedEmails.size() <= 20))
+          && (!('pendingInvites' in d) || (d.pendingInvites is list && d.pendingInvites.size() <= 25))
+          && (!('teamSize' in d) || (d.teamSize is number && d.teamSize >= 1 && d.teamSize <= 20))
+          && (!('minTeamSize' in d) || (d.minTeamSize is number && d.minTeamSize >= 1 && d.minTeamSize <= 10))
+          && (!('maxTeamSize' in d) || (d.maxTeamSize is number && d.maxTeamSize >= 2 && d.maxTeamSize <= 20))
+          && (!('membershipStatus' in d) || (d.membershipStatus in ['Pending Minimum Members', 'Active']))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      function withinConfiguredMaxTeamSize(sizeVal) {
+        return sizeVal is number && sizeVal >= 1 && (
+          (!exists(/databases/$(database)/documents/settings/portal_config) && sizeVal <= 3) ||
+          (exists(/databases/$(database)/documents/settings/portal_config) && (
+            (!('maxTeamSize' in get(/databases/$(database)/documents/settings/portal_config).data) && sizeVal <= 3) ||
+            (('maxTeamSize' in get(/databases/$(database)/documents/settings/portal_config).data) &&
+              sizeVal <= get(/databases/$(database)/documents/settings/portal_config).data.maxTeamSize)
+          ))
+        );
+      }
+
+      allow get: if isValidId(teamId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (('facultyEmail' in resource.data) && resource.data.facultyEmail is string && resource.data.facultyEmail.lower() == request.auth.token.email.lower()) ||
+        request.auth.token.email in resource.data.memberEmails ||
+        request.auth.token.email.lower() in resource.data.memberEmails ||
+        (('invitedEmails' in resource.data) && (request.auth.token.email in resource.data.invitedEmails || request.auth.token.email.lower() in resource.data.invitedEmails)) ||
+        (isActiveMember() && resource.data.departmentId == myDepartmentId())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (isSignedIn() && (
+          resource.data.facultyEmail == request.auth.token.email ||
+          resource.data.facultyEmail == request.auth.token.email.lower() ||
+          resource.data.hodEmail == request.auth.token.email ||
+          resource.data.hodEmail == request.auth.token.email.lower() ||
+          request.auth.token.email in resource.data.memberEmails ||
+          request.auth.token.email.lower() in resource.data.memberEmails ||
+          (('invitedEmails' in resource.data) && (request.auth.token.email in resource.data.invitedEmails || request.auth.token.email.lower() in resource.data.invitedEmails))
+        ));
+      allow create: if isValidId(teamId) && isSignedIn() && isValidProjectTeam(request.resource.data)
+        && request.resource.data.teamId == teamId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && withinConfiguredMaxTeamSize(request.resource.data.memberEmails.size())
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && request.resource.data.departmentId == myDepartmentId()) ||
+          (
+            request.auth.token.email in request.resource.data.memberEmails &&
+            request.resource.data.memberEmails.size() == 1 &&
+            exists(/databases/$(database)/documents/students/$(request.resource.data.leaderStudentId)) &&
+            get(/databases/$(database)/documents/students/$(request.resource.data.leaderStudentId)).data.studentEmail == request.auth.token.email &&
+            get(/databases/$(database)/documents/students/$(request.resource.data.leaderStudentId)).data.departmentId == request.resource.data.departmentId &&
+            (!('activeTeamId' in get(/databases/$(database)/documents/students/$(request.resource.data.leaderStudentId)).data) ||
+              get(/databases/$(database)/documents/students/$(request.resource.data.leaderStudentId)).data.activeTeamId == '') &&
+            getAfter(/databases/$(database)/documents/students/$(request.resource.data.leaderStudentId)).data.activeTeamId == teamId
+          )
+        );
+      allow update: if isValidId(teamId) && isSignedIn() && isValidProjectTeam(request.resource.data)
+        && request.resource.data.teamId == resource.data.teamId
+        && request.resource.data.departmentId == resource.data.departmentId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && withinConfiguredMaxTeamSize(request.resource.data.memberEmails.size())
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+          (
+            request.auth.token.email in resource.data.memberEmails &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'teamName', 'projectId', 'projectTitle', 'leaderStudentId', 'teamLeaderId',
+              'memberStudentIds', 'memberEmails', 'memberDetails', 'invitedEmails', 'pendingInvites',
+              'teamSize', 'minTeamSize', 'maxTeamSize', 'membershipStatus', 'updatedAt'
+            ])
+          ) ||
+          (
+            !(request.auth.token.email in resource.data.memberEmails) &&
+            request.auth.token.email in request.resource.data.memberEmails &&
+            request.resource.data.memberEmails.hasAll(resource.data.memberEmails) &&
+            request.resource.data.memberEmails.size() == resource.data.memberEmails.size() + 1 &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'memberStudentIds', 'memberEmails', 'memberDetails', 'invitedEmails', 'pendingInvites',
+              'teamSize', 'maxTeamSize', 'membershipStatus', 'updatedAt'
+            ])
+          ) ||
+          (
+            ('invitedEmails' in resource.data) &&
+            request.auth.token.email in resource.data.invitedEmails &&
+            !(request.auth.token.email in request.resource.data.invitedEmails) &&
+            request.resource.data.memberEmails == resource.data.memberEmails &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invitedEmails', 'pendingInvites', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(teamId) && hasAnyRole(['Administrator']);
+    }
+
+    match /team_codes/{teamCode} {
+      function isValidTeamCode(d) {
+        return d.keys().hasAll(['teamCode', 'teamId', 'departmentId', 'academicYear', 'active', 'createdByEmail', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['teamCode', 'teamId', 'departmentId', 'academicYear', 'active', 'createdByEmail', 'createdAt', 'updatedAt'])
+          && isValidId(d.teamCode)
+          && isValidId(d.teamId)
+          && d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64
+          && d.academicYear is string && d.academicYear.size() >= 1 && d.academicYear.size() <= 32
+          && d.active is bool
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 200
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(teamCode) && isSignedIn();
+      allow list: if hasAnyRole(['Administrator', 'Dean'])
+        || (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId());
+      allow create: if isValidId(teamCode) && isSignedIn() && isValidTeamCode(request.resource.data)
+        && request.resource.data.teamCode == teamCode
+        && request.resource.data.createdByEmail == request.auth.token.email
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(teamCode) && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId() && request.resource.data.departmentId == myDepartmentId()) ||
+          (isSignedIn() && resource.data.createdByEmail == request.auth.token.email)
+        )
+        && isValidTeamCode(request.resource.data)
+        && request.resource.data.teamCode == resource.data.teamCode
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(teamCode) && hasAnyRole(['Administrator']);
+    }
+
+    match /progress_updates/{updateId} {
+      function isValidProgressUpdate(d) {
+        return d.keys().hasAll(['updateId', 'studentId', 'studentEmail', 'weekNo', 'reportingDate', 'stage', 'workCompleted', 'nextPlan', 'studentReportedPct', 'submittedAt'])
+          && d.keys().hasOnly(['updateId', 'projectId', 'studentId', 'studentEmail', 'facultyId', 'facultyEmail', 'hodEmail', 'departmentId', 'weekNo', 'reportingDate', 'stage', 'workCompleted', 'modulesCompleted', 'challenges', 'resolution', 'nextPlan', 'githubUrl', 'evidenceReference', 'aiToolsUsed', 'studentReportedPct', 'guideVerifiedPct', 'verifiedBy', 'submittedAt'])
+          && isValidId(d.updateId)
+          && d.studentId is string && d.studentId.size() >= 1 && d.studentId.size() <= 64
+          && d.studentEmail is string && d.studentEmail.size() >= 3 && d.studentEmail.size() <= 200
+          && d.weekNo is number && d.weekNo >= 1 && d.weekNo <= 52
+          && d.reportingDate is string && d.reportingDate.size() >= 4 && d.reportingDate.size() <= 20
+          && d.stage is string && d.stage.size() >= 1 && d.stage.size() <= 120
+          && d.workCompleted is string && d.workCompleted.size() >= 1 && d.workCompleted.size() <= 4000
+          && d.nextPlan is string && d.nextPlan.size() >= 1 && d.nextPlan.size() <= 2000
+          && d.studentReportedPct is number && d.studentReportedPct >= 0 && d.studentReportedPct <= 100
+          && (!('guideVerifiedPct' in d) || (d.guideVerifiedPct is number && d.guideVerifiedPct >= 0 && d.guideVerifiedPct <= 100))
+          && (!('projectId' in d) || (d.projectId is string && d.projectId.size() <= 64))
+          && (!('facultyId' in d) || (d.facultyId is string && d.facultyId.size() <= 64))
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('departmentId' in d) || (d.departmentId is string && d.departmentId.size() <= 64))
+          && (!('modulesCompleted' in d) || (d.modulesCompleted is string && d.modulesCompleted.size() <= 1000))
+          && (!('challenges' in d) || (d.challenges is string && d.challenges.size() <= 2000))
+          && (!('resolution' in d) || (d.resolution is string && d.resolution.size() <= 2000))
+          && (!('githubUrl' in d) || (d.githubUrl is string && d.githubUrl.size() <= 500))
+          && (!('evidenceReference' in d) || (d.evidenceReference is string && d.evidenceReference.size() <= 500))
+          && (!('aiToolsUsed' in d) || (d.aiToolsUsed is string && d.aiToolsUsed.size() <= 500))
+          && (!('verifiedBy' in d) || (d.verifiedBy is string && d.verifiedBy.size() <= 200))
+          && d.submittedAt is timestamp;
+      }
+
+      allow get: if isValidId(updateId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || (('hodEmail' in resource.data) && resource.data.hodEmail is string && resource.data.hodEmail.lower() == request.auth.token.email.lower()))) ||
+        resource.data.studentEmail.lower() == request.auth.token.email.lower() ||
+        (('facultyEmail' in resource.data) && resource.data.facultyEmail is string && resource.data.facultyEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && (resource.data.departmentId == myDepartmentId() || resource.data.hodEmail == request.auth.token.email)) ||
+        (isSignedIn() && (
+          resource.data.studentEmail == request.auth.token.email ||
+          resource.data.studentEmail == request.auth.token.email.lower() ||
+          resource.data.facultyEmail == request.auth.token.email ||
+          resource.data.facultyEmail == request.auth.token.email.lower()
+        ));
+      allow create: if isValidId(updateId) && isSignedIn() && isValidProgressUpdate(request.resource.data)
+        && request.resource.data.updateId == updateId
+        && request.resource.data.submittedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && ('departmentId' in request.resource.data) && request.resource.data.departmentId == myDepartmentId()) ||
+          (request.resource.data.studentEmail == request.auth.token.email && !('guideVerifiedPct' in request.resource.data))
+        );
+      allow update: if isValidId(updateId) && isSignedIn() && isValidProgressUpdate(request.resource.data)
+        && request.resource.data.updateId == resource.data.updateId
+        && request.resource.data.studentId == resource.data.studentId
+        && request.resource.data.studentEmail == resource.data.studentEmail
+        && request.resource.data.submittedAt == resource.data.submittedAt
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || (('hodEmail' in resource.data) && resource.data.hodEmail == request.auth.token.email))) ||
+          (hasAnyRole(['Faculty']) && resource.data.facultyEmail == request.auth.token.email && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['guideVerifiedPct', 'verifiedBy']))
+        );
+      allow delete: if false;
+    }
+
+    match /reviews/{reviewId} {
+      function isValidReview(d) {
+        return d.keys().hasAll(['reviewId', 'studentId', 'studentEmail', 'reviewNo', 'reviewDate', 'status', 'guideRemarks', 'reviewedBy', 'reviewedAt'])
+          && d.keys().hasOnly(['reviewId', 'studentId', 'studentEmail', 'facultyEmail', 'hodEmail', 'departmentId', 'reviewNo', 'reviewDate', 'status', 'guideRemarks', 'strengths', 'corrections', 'nextAction', 'nextReviewDate', 'verifiedPct', 'demoReadyConfirmed', 'reviewedBy', 'reviewedAt'])
+          && isValidId(d.reviewId)
+          && d.studentId is string && d.studentId.size() >= 1 && d.studentId.size() <= 64
+          && d.studentEmail is string && d.studentEmail.size() >= 3 && d.studentEmail.size() <= 200
+          && d.reviewNo is number && d.reviewNo >= 1 && d.reviewNo <= 50
+          && d.reviewDate is string && d.reviewDate.size() >= 4 && d.reviewDate.size() <= 20
+          && d.status in ['Pending', 'Submitted by student', 'Reviewed', 'Revision required', 'Approved', 'Not ready / absent']
+          && d.guideRemarks is string && d.guideRemarks.size() >= 1 && d.guideRemarks.size() <= 4000
+          && d.reviewedBy is string && d.reviewedBy.size() >= 3 && d.reviewedBy.size() <= 200
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('departmentId' in d) || (d.departmentId is string && d.departmentId.size() <= 64))
+          && (!('strengths' in d) || (d.strengths is string && d.strengths.size() <= 2000))
+          && (!('corrections' in d) || (d.corrections is string && d.corrections.size() <= 2000))
+          && (!('nextAction' in d) || (d.nextAction is string && d.nextAction.size() <= 2000))
+          && (!('nextReviewDate' in d) || (d.nextReviewDate is string && d.nextReviewDate.size() <= 20))
+          && (!('verifiedPct' in d) || (d.verifiedPct is number && d.verifiedPct >= 0 && d.verifiedPct <= 100))
+          && (!('demoReadyConfirmed' in d) || d.demoReadyConfirmed is bool)
+          && d.reviewedAt is timestamp;
+      }
+
+      allow get: if isValidId(reviewId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || (('hodEmail' in resource.data) && resource.data.hodEmail is string && resource.data.hodEmail.lower() == request.auth.token.email.lower()))) ||
+        resource.data.studentEmail.lower() == request.auth.token.email.lower() ||
+        (('facultyEmail' in resource.data) && resource.data.facultyEmail is string && resource.data.facultyEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && (resource.data.departmentId == myDepartmentId() || resource.data.hodEmail == request.auth.token.email)) ||
+        (isSignedIn() && (
+          resource.data.studentEmail == request.auth.token.email ||
+          resource.data.studentEmail == request.auth.token.email.lower() ||
+          resource.data.facultyEmail == request.auth.token.email ||
+          resource.data.facultyEmail == request.auth.token.email.lower()
+        ));
+      allow create: if isValidId(reviewId) && isSignedIn() && isValidReview(request.resource.data)
+        && request.resource.data.reviewId == reviewId
+        && request.resource.data.reviewedBy.lower() == request.auth.token.email.lower()
+        && request.resource.data.reviewedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && (
+            (('departmentId' in request.resource.data) && request.resource.data.departmentId == myDepartmentId()) ||
+            (('hodEmail' in request.resource.data) && request.resource.data.hodEmail is string && request.resource.data.hodEmail.lower() == request.auth.token.email.lower())
+          )) ||
+          (hasAnyRole(['Faculty']) && (
+            (('facultyEmail' in request.resource.data) && request.resource.data.facultyEmail is string && request.resource.data.facultyEmail.lower() == request.auth.token.email.lower()) ||
+            (
+              exists(/databases/$(database)/documents/students/$(request.resource.data.studentId)) &&
+              ('facultyEmail' in get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data) &&
+              get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.facultyEmail is string &&
+              get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.facultyEmail.lower() == request.auth.token.email.lower()
+            )
+          ))
+        );
+      allow update, delete: if false;
+    }
+
+    match /milestone_submissions/{submissionId} {
+      function isValidMilestoneSubmission(d) {
+        return d.keys().hasAll(['submissionId', 'studentId', 'milestoneId', 'studentEmail', 'evidenceUrl', 'submissionDate', 'submissionStatus', 'guideDecision', 'submittedAt', 'updatedAt'])
+          && d.keys().hasOnly(['submissionId', 'studentId', 'teamId', 'projectId', 'milestoneId', 'studentEmail', 'facultyEmail', 'hodEmail', 'departmentId', 'evidenceUrl', 'evidenceType', 'submissionKind', 'submissionDate', 'submissionStatus', 'guideDecision', 'guideRemarks', 'reviewedBy', 'submittedAt', 'verifiedAt', 'updatedAt'])
+          && isValidId(d.submissionId)
+          && d.studentId is string && d.studentId.size() >= 1 && d.studentId.size() <= 64
+          && d.milestoneId is string && d.milestoneId.size() >= 1 && d.milestoneId.size() <= 32
+          && d.studentEmail is string && d.studentEmail.size() >= 3 && d.studentEmail.size() <= 200
+          && d.evidenceUrl is string && d.evidenceUrl.size() >= 1 && d.evidenceUrl.size() <= 500
+          && d.submissionDate is string && d.submissionDate.size() >= 4 && d.submissionDate.size() <= 32
+          && d.submissionStatus in ['Pending', 'Submitted']
+          && d.guideDecision in ['Pending', 'Approved', 'Revision Required']
+          && (!('teamId' in d) || (d.teamId is string && d.teamId.size() <= 64))
+          && (!('projectId' in d) || (d.projectId is string && d.projectId.size() <= 64))
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('departmentId' in d) || (d.departmentId is string && d.departmentId.size() <= 64))
+          && (!('evidenceType' in d) || (d.evidenceType is string && d.evidenceType.size() <= 64))
+          && (!('submissionKind' in d) || (d.submissionKind in ['REVIEW_MILESTONE', 'PROJECT_EVIDENCE']))
+          && (!('guideRemarks' in d) || (d.guideRemarks is string && d.guideRemarks.size() <= 1000))
+          && (!('reviewedBy' in d) || (d.reviewedBy is string && d.reviewedBy.size() <= 200))
+          && d.submittedAt is timestamp
+          && (!('verifiedAt' in d) || d.verifiedAt is timestamp)
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(submissionId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || (('hodEmail' in resource.data) && resource.data.hodEmail is string && resource.data.hodEmail.lower() == request.auth.token.email.lower()))) ||
+        resource.data.studentEmail.lower() == request.auth.token.email.lower() ||
+        (('facultyEmail' in resource.data) && resource.data.facultyEmail is string && resource.data.facultyEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && (resource.data.departmentId == myDepartmentId() || resource.data.hodEmail == request.auth.token.email)) ||
+        (isSignedIn() && (
+          resource.data.studentEmail == request.auth.token.email ||
+          resource.data.studentEmail == request.auth.token.email.lower() ||
+          resource.data.facultyEmail == request.auth.token.email ||
+          resource.data.facultyEmail == request.auth.token.email.lower()
+        ));
+      allow create: if isValidId(submissionId) && isSignedIn() && isValidMilestoneSubmission(request.resource.data)
+        && request.resource.data.submissionId == submissionId
+        && request.resource.data.submittedAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && ('departmentId' in request.resource.data) && request.resource.data.departmentId == myDepartmentId()) ||
+          (hasAnyRole(['Faculty']) && request.resource.data.facultyEmail == request.auth.token.email) ||
+          (
+            request.resource.data.studentEmail == request.auth.token.email &&
+            request.resource.data.submissionStatus == 'Submitted' &&
+            request.resource.data.guideDecision == 'Pending' &&
+            !('reviewedBy' in request.resource.data) &&
+            !('verifiedAt' in request.resource.data)
+          )
+        );
+      allow update: if isValidId(submissionId) && isSignedIn() && isValidMilestoneSubmission(request.resource.data)
+        && request.resource.data.submissionId == resource.data.submissionId
+        && request.resource.data.studentId == resource.data.studentId
+        && request.resource.data.studentEmail == resource.data.studentEmail
+        && request.resource.data.milestoneId == resource.data.milestoneId
+        && request.resource.data.submittedAt == resource.data.submittedAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || (('hodEmail' in resource.data) && resource.data.hodEmail == request.auth.token.email))) ||
+          (
+            hasAnyRole(['Faculty']) &&
+            resource.data.facultyEmail == request.auth.token.email &&
+            request.resource.data.reviewedBy == request.auth.token.email &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['guideDecision', 'guideRemarks', 'reviewedBy', 'verifiedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /student_milestones/{smId} {
+      function isValidStudentMilestone(d) {
+        return d.keys().hasAll(['smId', 'studentId', 'studentEmail', 'milestoneId', 'status', 'submittedAt', 'updatedAt'])
+          && d.keys().hasOnly(['smId', 'studentId', 'studentEmail', 'facultyEmail', 'hodEmail', 'departmentId', 'milestoneId', 'evidenceReference', 'status', 'guideRemarks', 'reviewedBy', 'submittedAt', 'updatedAt'])
+          && isValidId(d.smId)
+          && d.studentId is string && d.studentId.size() >= 1 && d.studentId.size() <= 64
+          && d.studentEmail is string && d.studentEmail.size() >= 3 && d.studentEmail.size() <= 200
+          && d.milestoneId is string && d.milestoneId.size() >= 1 && d.milestoneId.size() <= 32
+          && d.status in ['Pending', 'Submitted', 'Approved', 'Revision Required']
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('departmentId' in d) || (d.departmentId is string && d.departmentId.size() <= 64))
+          && (!('evidenceReference' in d) || (d.evidenceReference is string && d.evidenceReference.size() <= 500))
+          && (!('guideRemarks' in d) || (d.guideRemarks is string && d.guideRemarks.size() <= 1000))
+          && (!('reviewedBy' in d) || (d.reviewedBy is string && d.reviewedBy.size() <= 200))
+          && d.submittedAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(smId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || (('hodEmail' in resource.data) && resource.data.hodEmail is string && resource.data.hodEmail.lower() == request.auth.token.email.lower()))) ||
+        resource.data.studentEmail.lower() == request.auth.token.email.lower() ||
+        (('facultyEmail' in resource.data) && resource.data.facultyEmail is string && resource.data.facultyEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && (resource.data.departmentId == myDepartmentId() || resource.data.hodEmail == request.auth.token.email)) ||
+        (isSignedIn() && (
+          resource.data.studentEmail == request.auth.token.email ||
+          resource.data.studentEmail == request.auth.token.email.lower() ||
+          resource.data.facultyEmail == request.auth.token.email ||
+          resource.data.facultyEmail == request.auth.token.email.lower()
+        ));
+      allow create: if isValidId(smId) && isSignedIn() && isValidStudentMilestone(request.resource.data)
+        && request.resource.data.smId == smId
+        && request.resource.data.submittedAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && ('departmentId' in request.resource.data) && request.resource.data.departmentId == myDepartmentId()) ||
+          (hasAnyRole(['Faculty']) && request.resource.data.facultyEmail == request.auth.token.email) ||
+          (request.resource.data.studentEmail == request.auth.token.email && request.resource.data.status == 'Submitted')
+        );
+      allow update: if isValidId(smId) && isSignedIn() && isValidStudentMilestone(request.resource.data)
+        && request.resource.data.smId == resource.data.smId
+        && request.resource.data.studentId == resource.data.studentId
+        && request.resource.data.studentEmail == resource.data.studentEmail
+        && request.resource.data.submittedAt == resource.data.submittedAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || (('hodEmail' in resource.data) && resource.data.hodEmail == request.auth.token.email))) ||
+          (hasAnyRole(['Faculty']) && resource.data.facultyEmail == request.auth.token.email && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'guideRemarks', 'reviewedBy', 'updatedAt'])) ||
+          (resource.data.studentEmail == request.auth.token.email && request.resource.data.status == 'Submitted' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['evidenceReference', 'status', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /presentations/{presentationId} {
+      function isValidPresentation(d) {
+        return d.keys().hasAll(['presentationId', 'studentId', 'studentEmail', 'versionNo', 'updatedAt'])
+          && d.keys().hasOnly(['presentationId', 'studentId', 'studentEmail', 'facultyEmail', 'hodEmail', 'departmentId', 'canvaUrl', 'demoUrl', 'videoUrl', 'projectEvidenceUrl', 'projectEvidenceType', 'evidenceTitle', 'submissionDate', 'versionNo', 'updatedAt'])
+          && isValidId(d.presentationId)
+          && d.studentId is string && d.studentId.size() >= 1 && d.studentId.size() <= 64
+          && d.studentEmail is string && d.studentEmail.size() >= 3 && d.studentEmail.size() <= 200
+          && d.versionNo is number && d.versionNo >= 1 && d.versionNo <= 1000
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('departmentId' in d) || (d.departmentId is string && d.departmentId.size() <= 64))
+          && (!('canvaUrl' in d) || (d.canvaUrl is string && d.canvaUrl.size() <= 500))
+          && (!('demoUrl' in d) || (d.demoUrl is string && d.demoUrl.size() <= 500))
+          && (!('videoUrl' in d) || (d.videoUrl is string && d.videoUrl.size() <= 500))
+          && (!('projectEvidenceUrl' in d) || (d.projectEvidenceUrl is string && d.projectEvidenceUrl.size() <= 500))
+          && (!('projectEvidenceType' in d) || (d.projectEvidenceType is string && d.projectEvidenceType.size() <= 64))
+          && (!('evidenceTitle' in d) || (d.evidenceTitle is string && d.evidenceTitle.size() <= 200))
+          && (!('submissionDate' in d) || (d.submissionDate is string && d.submissionDate.size() <= 32))
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(presentationId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || (('hodEmail' in resource.data) && resource.data.hodEmail is string && resource.data.hodEmail.lower() == request.auth.token.email.lower()))) ||
+        resource.data.studentEmail.lower() == request.auth.token.email.lower() ||
+        (('facultyEmail' in resource.data) && resource.data.facultyEmail is string && resource.data.facultyEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && (resource.data.departmentId == myDepartmentId() || resource.data.hodEmail == request.auth.token.email)) ||
+        (isSignedIn() && (
+          resource.data.studentEmail == request.auth.token.email ||
+          resource.data.studentEmail == request.auth.token.email.lower() ||
+          resource.data.facultyEmail == request.auth.token.email ||
+          resource.data.facultyEmail == request.auth.token.email.lower()
+        ));
+      allow create: if isValidId(presentationId) && isSignedIn() && isValidPresentation(request.resource.data)
+        && request.resource.data.presentationId == presentationId
+        && request.resource.data.updatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && ('departmentId' in request.resource.data) && request.resource.data.departmentId == myDepartmentId()) ||
+          request.resource.data.studentEmail == request.auth.token.email
+        );
+      allow update, delete: if false;
+    }
+
+    match /generated_reports/{reportId} {
+      function isValidGeneratedReport(d) {
+        return d.keys().hasAll(['reportId', 'studentId', 'studentEmail', 'reviewNo', 'generatedAt', 'generatedBy', 'fileName', 'snapshot'])
+          && d.keys().hasOnly(['reportId', 'studentId', 'studentEmail', 'facultyEmail', 'hodEmail', 'departmentId', 'reviewNo', 'generatedAt', 'generatedBy', 'fileName', 'snapshot'])
+          && isValidId(d.reportId)
+          && d.studentId is string && d.studentId.size() >= 1 && d.studentId.size() <= 64
+          && d.studentEmail is string && d.studentEmail.size() >= 3 && d.studentEmail.size() <= 200
+          && d.reviewNo is number && d.reviewNo >= 1 && d.reviewNo <= 50
+          && d.generatedBy is string && d.generatedBy.lower() == request.auth.token.email.lower() && d.generatedBy.size() <= 200
+          && d.fileName is string && d.fileName.size() >= 1 && d.fileName.size() <= 240
+          && d.snapshot is map
+          && (!('facultyEmail' in d) || (d.facultyEmail is string && d.facultyEmail.size() <= 200))
+          && (!('hodEmail' in d) || (d.hodEmail is string && d.hodEmail.size() <= 200))
+          && (!('departmentId' in d) || (d.departmentId is string && d.departmentId.size() <= 64))
+          && d.generatedAt is timestamp;
+      }
+
+      allow get: if isValidId(reportId) && isSignedIn() && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || (('hodEmail' in resource.data) && resource.data.hodEmail is string && resource.data.hodEmail.lower() == request.auth.token.email.lower()))) ||
+        resource.data.studentEmail.lower() == request.auth.token.email.lower() ||
+        (('facultyEmail' in resource.data) && resource.data.facultyEmail is string && resource.data.facultyEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && (resource.data.departmentId == myDepartmentId() || resource.data.hodEmail == request.auth.token.email)) ||
+        (isSignedIn() && (
+          resource.data.studentEmail == request.auth.token.email ||
+          resource.data.studentEmail == request.auth.token.email.lower() ||
+          resource.data.facultyEmail == request.auth.token.email ||
+          resource.data.facultyEmail == request.auth.token.email.lower()
+        ));
+      allow create: if isValidId(reportId) && isSignedIn() && isValidGeneratedReport(request.resource.data)
+        && request.resource.data.reportId == reportId
+        && request.resource.data.generatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && ('departmentId' in request.resource.data) && request.resource.data.departmentId == myDepartmentId()) ||
+          (
+            hasAnyRole(['Faculty']) &&
+            ('facultyEmail' in request.resource.data) &&
+            request.resource.data.facultyEmail is string &&
+            request.resource.data.facultyEmail.lower() == request.auth.token.email.lower() &&
+            (
+              !exists(/databases/$(database)/documents/students/$(request.resource.data.studentId)) ||
+              !('facultyEmail' in get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data) ||
+              get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.facultyEmail == '' ||
+              (
+                get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.facultyEmail is string &&
+                get(/databases/$(database)/documents/students/$(request.resource.data.studentId)).data.facultyEmail.lower() == request.auth.token.email.lower()
+              )
+            )
+          ) ||
+          request.resource.data.studentEmail.lower() == request.auth.token.email.lower()
+        );
+      allow update, delete: if false;
+    }
+
+    match /department_reports/{reportId} {
+      function isValidDepartmentReport(d) {
+        return d.keys().hasAll(['reportId', 'departmentId', 'departmentName', 'academicYear', 'semester', 'generatedAt', 'generatedBy', 'fileName', 'snapshot'])
+          && d.keys().hasOnly(['reportId', 'departmentId', 'departmentName', 'academicYear', 'semester', 'generatedAt', 'generatedBy', 'generatedByName', 'fileName', 'snapshot'])
+          && isValidId(d.reportId)
+          && d.departmentId is string && d.departmentId.size() >= 1 && d.departmentId.size() <= 64
+          && d.departmentName is string && d.departmentName.size() >= 1 && d.departmentName.size() <= 160
+          && d.academicYear is string && d.academicYear.size() >= 1 && d.academicYear.size() <= 32
+          && d.semester is string && d.semester.size() >= 1 && d.semester.size() <= 40
+          && d.generatedBy is string && d.generatedBy == request.auth.token.email && d.generatedBy.size() <= 200
+          && (!('generatedByName' in d) || (d.generatedByName is string && d.generatedByName.size() <= 160))
+          && d.fileName is string && d.fileName.size() >= 1 && d.fileName.size() <= 240
+          && d.snapshot is map
+          && d.generatedAt is timestamp;
+      }
+
+      allow get: if isValidId(reportId) && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId());
+      allow create: if isValidId(reportId) && isValidDepartmentReport(request.resource.data)
+        && request.resource.data.reportId == reportId
+        && request.resource.data.generatedAt == request.time
+        && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && request.resource.data.departmentId == myDepartmentId())
+        );
+      allow update, delete: if false;
+    }
+
+    match /import_logs/{importId} {
+      function isValidImportLog(d) {
+        return d.keys().hasAll(['importId', 'importedBy', 'importType', 'fileName', 'totalRows', 'validCount', 'invalidCount', 'duplicateCount', 'insertedCount', 'createdAt'])
+          && d.keys().hasOnly(['importId', 'importedBy', 'departmentId', 'importType', 'fileName', 'totalRows', 'validCount', 'invalidCount', 'duplicateCount', 'insertedCount', 'createdAt'])
+          && isValidId(d.importId)
+          && d.importedBy is string && d.importedBy == request.auth.token.email && d.importedBy.size() <= 200
+          && (!('departmentId' in d) || (d.departmentId is string && d.departmentId.size() <= 64))
+          && d.importType in ['students', 'faculty', 'projects']
+          && d.fileName is string && d.fileName.size() >= 1 && d.fileName.size() <= 240
+          && d.totalRows is number && d.validCount is number && d.invalidCount is number && d.duplicateCount is number && d.insertedCount is number
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(importId) && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || resource.data.importedBy == request.auth.token.email))
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (isSignedIn() && resource.data.importedBy == request.auth.token.email);
+      allow create: if isValidId(importId) && (
+          hasAnyRole(['Administrator']) ||
+          (hasAnyRole(['HOD']) && (!('departmentId' in request.resource.data) || request.resource.data.departmentId == myDepartmentId()))
+        )
+        && isValidImportLog(request.resource.data)
+        && request.resource.data.importId == importId
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /audit_logs/{auditId} {
+      function isValidAuditLog(d) {
+        return d.keys().hasAll(['auditId', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'timestamp'])
+          && d.keys().hasOnly(['auditId', 'actorEmail', 'actorName', 'actorRole', 'departmentId', 'departmentName', 'action', 'entityType', 'entityId', 'summary', 'timestamp'])
+          && isValidId(d.auditId)
+          && d.actorEmail is string && d.actorEmail.lower() == request.auth.token.email.lower() && d.actorEmail.size() <= 200
+          && (!('actorName' in d) || (d.actorName is string && d.actorName.size() <= 160))
+          && (!('actorRole' in d) || (d.actorRole is string && d.actorRole.size() <= 40))
+          && (!('departmentId' in d) || (d.departmentId is string && d.departmentId.size() <= 64))
+          && (!('departmentName' in d) || (d.departmentName is string && d.departmentName.size() <= 160))
+          && d.action is string && d.action.size() >= 1 && d.action.size() <= 80
+          && d.entityType is string && d.entityType.size() >= 1 && d.entityType.size() <= 80
+          && d.entityId is string && d.entityId.size() >= 1 && d.entityId.size() <= 120
+          && d.summary is string && d.summary.size() >= 1 && d.summary.size() <= 1000
+          && d.timestamp is timestamp;
+      }
+
+      allow get: if isValidId(auditId) && (
+        hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && ((('departmentId' in resource.data) && resource.data.departmentId == myDepartmentId()) || resource.data.actorEmail.lower() == request.auth.token.email.lower())) ||
+        (isSignedIn() && resource.data.actorEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if hasAnyRole(['Administrator', 'Dean']) ||
+        (hasAnyRole(['HOD']) && resource.data.departmentId == myDepartmentId()) ||
+        (isSignedIn() && (
+          resource.data.actorEmail == request.auth.token.email ||
+          resource.data.actorEmail == request.auth.token.email.lower()
+        ));
+      allow create: if isValidId(auditId) && isSignedIn() && isValidAuditLog(request.resource.data)
+        && request.resource.data.auditId == auditId
+        && request.resource.data.timestamp == request.time;
+      allow update, delete: if false;
+    }
+
+    match /settings/{settingKey} {
+      function isValidSetting(d) {
+        return d.keys().hasAll(['settingKey', 'academicYear', 'semester', 'completionDeadline', 'finalDemoDate', 'onTrackMinVariance', 'attentionMinVariance', 'updatedBy', 'updatedAt'])
+          && d.keys().hasOnly(['settingKey', 'academicYear', 'semester', 'completionDeadline', 'finalDemoDate', 'onTrackMinVariance', 'attentionMinVariance', 'minTeamSize', 'maxTeamSize', 'reviewCalendar', 'evaluationDateOverride', 'updatedBy', 'updatedAt'])
+          && isValidId(d.settingKey)
+          && d.academicYear is string && d.academicYear.size() <= 32
+          && d.semester is string && d.semester.size() <= 40
+          && d.completionDeadline is string && d.completionDeadline.size() <= 20
+          && d.finalDemoDate is string && d.finalDemoDate.size() <= 20
+          && d.onTrackMinVariance is number
+          && d.attentionMinVariance is number
+          && (!('minTeamSize' in d) || (d.minTeamSize is number && d.minTeamSize >= 2 && d.minTeamSize <= 10))
+          && (!('maxTeamSize' in d) || (d.maxTeamSize is number && d.maxTeamSize >= 2 && d.maxTeamSize <= 20))
+          && (!('reviewCalendar' in d) || (d.reviewCalendar is list && d.reviewCalendar.size() <= 20))
+          && (!('evaluationDateOverride' in d) || (d.evaluationDateOverride is string && d.evaluationDateOverride.size() <= 20))
+          && d.updatedBy is string && d.updatedBy == request.auth.token.email && d.updatedBy.size() <= 200
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(settingKey) && isSignedIn();
+      allow list: if hasAnyRole(['Administrator', 'HOD', 'Dean']);
+      allow create: if isValidId(settingKey) && hasAnyRole(['Administrator', 'HOD']) && isValidSetting(request.resource.data)
+        && request.resource.data.settingKey == settingKey
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(settingKey) && hasAnyRole(['Administrator', 'HOD']) && isValidSetting(request.resource.data)
+        && request.resource.data.settingKey == resource.data.settingKey
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(settingKey) && hasAnyRole(['Administrator']);
+    }
+  }
+}

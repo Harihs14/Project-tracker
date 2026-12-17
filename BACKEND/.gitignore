@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+service-account*.json
+token.json
+generated-pdfs/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
